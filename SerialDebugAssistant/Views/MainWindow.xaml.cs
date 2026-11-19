@@ -17,8 +17,9 @@ public partial class MainWindow : Window
         DataContext = _vm;
         Icon = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico"));
 
-        _vm.PropertyChanged += OnVmPropertyChanged;
-        Loaded += (_, _) => ApplyView();
+       _vm.PropertyChanged += OnVmPropertyChanged;
+Loaded += (_, _) => ApplyView();
+Closing += OnWindowClosing;
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -49,4 +50,9 @@ public partial class MainWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+private void OnWindowClosing(object? sender, CancelEventArgs e)
+{
+    _vm.PropertyChanged -= OnVmPropertyChanged;
+    _vm.Dispose();
+}
 }
