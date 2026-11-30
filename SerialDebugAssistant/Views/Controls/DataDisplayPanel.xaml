@@ -60,8 +60,11 @@
                          Text="{Binding SendText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          AcceptsReturn="True" TextWrapping="NoWrap"
                          PreviewKeyDown="SendBox_PreviewKeyDown"/>
-                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,4,4">
+                <StackPanel Grid.Row="2" Margin="0,8,4,4">
+                    <TextBlock Text="{Binding SendError}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,0,4"/>
                     <Button Content="发送" Width="80" Height="30"
+                            HorizontalAlignment="Right"
                             Style="{DynamicResource PrimaryButtonStyle}"
                             Command="{Binding SendCommand}"/>
                 </StackPanel>

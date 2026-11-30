@@ -17,7 +17,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly ISerialService _serial;
     private readonly LogService _logService = new(new LogSettings { AutoSave = true });
-    private readonly IUpdateService _updateService = new UpdateService();
+    private readonly IUpdateService _updateService;
     private readonly ObservableCollection<string> _availablePorts = new();
 
     public event Action<string, string, string>? DataLineReceived; // (text, direction, timestamp)
@@ -34,6 +34,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _sendText = string.Empty;
     [ObservableProperty] private bool _sendAsHex;
     [ObservableProperty] private bool _receiveAsHex;
+    [ObservableProperty] private string _sendError = string.Empty;
+    private bool _isSending;
     [ObservableProperty] private AppView _selectedView = AppView.Serial;
     [ObservableProperty] private string _selectedTheme = ThemeService.LoadTheme();
 
@@ -80,9 +82,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public string ConnectButtonText => IsConnected ? "关闭" : "打开";
 
-    public MainViewModel(ISerialService serial)
+    public MainViewModel(ISerialService serial, IUpdateService? updateService = null)
     {
         _serial = serial;
+        _updateService = updateService ?? new UpdateService();
         PidViewModel = new PidViewModel(serial);
         OtaViewModel = new OtaViewModel(serial);
         _serial.DataReceived += OnDataReceived;
@@ -135,17 +138,56 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public async Task SendAsync()
     {
-        if (!IsConnected) return;
-        var data = SendAsHex
-            ? HexConverter.HexStringToBytes(SendText)
-            : HexConverter.AsciiToBytes(SendText);
-        if (data.Length == 0) return;
-        await _serial.SendAsync(data);
-        TxByteCount += data.Length;
-        var hex = HexConverter.BytesToHexString(data);
-        ReceivedText += $"[TX] {hex}\n";
-        DataLineReceived?.Invoke(hex, "TX", DateTime.Now.ToString("HH:mm:ss.fff"));
-        SendText = string.Empty;
+        if (_isSending) return;
+        SendError = string.Empty;
+        if (!IsConnected)
+        {
+            SendError = "请先打开串口，再发送数据。";
+            StatusMessage = SendError;
+            return;
+        }
+        _isSending = true;
+        var input = SendText;
+        try
+        {
+            var data = SendAsHex
+                ? HexConverter.HexStringToBytes(input)
+                : HexConverter.AsciiToBytes(input);
+            if (data.Length == 0)
+            {
+                SendError = "请输入要发送的内容。";
+                StatusMessage = SendError;
+                return;
+            }
+            var sent = await _serial.SendAsync(data);
+            if (sent != data.Length)
+                throw new System.IO.IOException($"仅发送了 {sent}/{data.Length} 字节，请检查设备后重试。");
+            TxByteCount += sent;
+            var hex = HexConverter.BytesToHexString(data);
+            ReceivedText += $"[TX] {hex}\n";
+            DataLineReceived?.Invoke(hex, "TX", DateTime.Now.ToString("HH:mm:ss.fff"));
+            if (SendText == input) SendText = string.Empty;
+            StatusMessage = $"已发送 {sent} 字节";
+        }
+        catch (FormatException)
+        {
+            SendError = "HEX 格式错误：每个字节需要两位十六进制字符（0–9、A–F），例如 01 AB FF。";
+            StatusMessage = SendError;
+        }
+        catch (TimeoutException)
+        {
+            SendError = "发送超时，部分数据可能已发送。请检查设备连接和流控设置，再决定是否重试。";
+            StatusMessage = SendError;
+        }
+        catch (Exception ex)
+        {
+            SendError = $"发送失败：{ex.Message} 请检查串口连接；输入内容已保留。";
+            StatusMessage = SendError;
+        }
+        finally
+        {
+            _isSending = false;
+        }
     }
 
     [RelayCommand]

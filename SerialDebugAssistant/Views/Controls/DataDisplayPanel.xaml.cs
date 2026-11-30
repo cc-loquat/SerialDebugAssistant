@@ -66,7 +66,7 @@ public partial class DataDisplayPanel : UserControl
         else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
         {
             e.Handled = true;
-            if (DataContext is ViewModels.MainViewModel vm)
+            if (DataContext is ViewModels.MainViewModel vm && vm.SendCommand.CanExecute(null))
                 vm.SendCommand.Execute(null);
         }
     }
