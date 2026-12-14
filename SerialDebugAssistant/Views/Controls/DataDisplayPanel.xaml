@@ -16,6 +16,7 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <StackPanel Orientation="Horizontal" Margin="0,2,0,6">
+                    <Button Content="保存日志" Command="{Binding SaveLogCommand}" Margin="0,0,12,0" Padding="10,2"/>
                     <RadioButton Content="ASCII" Style="{DynamicResource OptionRadioStyle}"
                                  IsChecked="{Binding ReceiveAsAscii, Mode=TwoWay}"/>
                     <RadioButton Content="HEX" Style="{DynamicResource OptionRadioStyle}"

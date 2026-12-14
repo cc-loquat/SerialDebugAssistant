@@ -166,6 +166,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var hex = HexConverter.BytesToHexString(data);
             ReceivedText += $"[TX] {hex}\n";
             DataLineReceived?.Invoke(hex, "TX", DateTime.Now.ToString("HH:mm:ss.fff"));
+            _ = _logService.AppendSessionAsync(DateTime.Now, DataDirection.Sent, data, SendAsHex);
             if (SendText == input) SendText = string.Empty;
             StatusMessage = $"已发送 {sent} 字节";
         }
@@ -195,6 +196,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         ReceivedText = string.Empty;
         ClearReceivedRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    public async Task SaveLogAsync()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "日志文件 (*.log)|*.log|文本文件 (*.txt)|*.txt",
+            FileName = $"serial-log-{DateTime.Now:yyyyMMdd-HHmmss}.log",
+            AddExtension = true
+        };
+        if (dialog.ShowDialog() != true) return;
+        await _logService.ExportSessionAsync(dialog.FileName);
+        StatusMessage = $"日志已保存：{dialog.FileName}";
     }
 
     [RelayCommand]
@@ -252,15 +267,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ? HexConverter.BytesToHexString(e.Data)
             : HexConverter.BytesToAscii(e.Data);
         var ts = e.Timestamp;
-        var line = $"[RX {ts:HH:mm:ss.fff}] {text}\n";
-        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
-        {
-            ReceivedText += line;
-            DataLineReceived?.Invoke(text, "RX", ts.ToString("HH:mm:ss.fff"));
-
-            // Forward PID data to PidViewModel
+        DataLineReceived?.Invoke(text, "RX", ts.ToString("HH:mm:ss.fff"));
+        if (SelectedView == AppView.Pid)
             PidViewModel.OnDataReceived(text, ts.ToString("HH:mm:ss.fff"));
-        });
         _ = _logService.AppendAsync(new ReceivedData
         {
             Timestamp = ts,
@@ -268,6 +277,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RawBytes = e.Data,
             DisplayText = text
         });
+        _ = _logService.AppendSessionAsync(ts, DataDirection.Received, e.Data, ReceiveAsHex);
     }
 
     private void OnErrorOccurred(object? sender, SerialErrorEventArgs e)
