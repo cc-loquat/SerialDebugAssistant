@@ -116,4 +116,16 @@ public class MainViewModelTests
         vm.ClearReceivedCommand.Execute(null);
         Assert.Equal(string.Empty, vm.ReceivedText);
     }
+
+    [Fact]
+    public async Task ConnectCommand_CloseThrows_StillAllowsReconnect()
+    {
+        _serialMock.Setup(s => s.CloseAsync()).ThrowsAsync(new System.IO.IOException("设备已拔出"));
+        _serialMock.Setup(s => s.OpenAsync(It.IsAny<SerialPortConfig>())).ReturnsAsync(true);
+        using var vm = new MainViewModel(_serialMock.Object, Mock.Of<IUpdateService>()) { IsConnected = true };
+        await vm.ConnectAsync();
+        Assert.False(vm.IsConnected);
+        await vm.ConnectAsync();
+        Assert.True(vm.IsConnected);
+    }
 }

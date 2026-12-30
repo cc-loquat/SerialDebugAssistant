@@ -19,6 +19,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly LogService _logService = new(new LogSettings { AutoSave = true });
     private readonly IUpdateService _updateService;
     private readonly ObservableCollection<string> _availablePorts = new();
+    private readonly object _receiveLock = new();
 
     public event Action<string, string, string>? DataLineReceived; // (text, direction, timestamp)
     public event Action? ClearReceivedRequested;
@@ -110,7 +111,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (IsConnected)
         {
-            await _serial.CloseAsync();
+            try { await _serial.CloseAsync(); }
+            catch (Exception ex) { IsConnected = false; StatusMessage = $"关闭串口时出错：{ex.Message}"; }
         }
         else
         {
@@ -164,9 +166,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 throw new System.IO.IOException($"仅发送了 {sent}/{data.Length} 字节，请检查设备后重试。");
             TxByteCount += sent;
             var hex = HexConverter.BytesToHexString(data);
-            ReceivedText += $"[TX] {hex}\n";
-            DataLineReceived?.Invoke(hex, "TX", DateTime.Now.ToString("HH:mm:ss.fff"));
-            _ = _logService.AppendSessionAsync(DateTime.Now, DataDirection.Sent, data, SendAsHex);
+            lock (_receiveLock)
+            {
+                ReceivedText += $"[TX] {hex}\n";
+                DataLineReceived?.Invoke(hex, "TX", DateTime.Now.ToString("HH:mm:ss.fff"));
+                _ = _logService.AppendSessionAsync(DateTime.Now, DataDirection.Sent, data, true);
+            }
             if (SendText == input) SendText = string.Empty;
             StatusMessage = $"已发送 {sent} 字节";
         }
@@ -194,8 +199,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void ClearReceived()
     {
-        ReceivedText = string.Empty;
-        ClearReceivedRequested?.Invoke();
+        lock (_receiveLock)
+        {
+            ReceivedText = string.Empty;
+            ClearReceivedRequested?.Invoke();
+            _ = _logService.ClearSessionAsync();
+        }
     }
 
     [RelayCommand]
@@ -208,8 +217,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             AddExtension = true
         };
         if (dialog.ShowDialog() != true) return;
-        await _logService.ExportSessionAsync(dialog.FileName);
-        StatusMessage = $"日志已保存：{dialog.FileName}";
+        try
+        {
+            await _logService.ExportSessionAsync(dialog.FileName);
+            StatusMessage = $"日志已保存：{dialog.FileName}";
+        }
+        catch (Exception ex) { StatusMessage = $"保存日志失败：{ex.Message}"; }
     }
 
     [RelayCommand]
@@ -262,12 +275,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void OnDataReceived(object? sender, DataReceivedEventArgs e)
     {
-        RxByteCount += e.Data.Length;
-        var text = ReceiveAsHex
-            ? HexConverter.BytesToHexString(e.Data)
-            : HexConverter.BytesToAscii(e.Data);
+        string text;
         var ts = e.Timestamp;
-        DataLineReceived?.Invoke(text, "RX", ts.ToString("HH:mm:ss.fff"));
+        lock (_receiveLock)
+        {
+            RxByteCount += e.Data.Length;
+            var asHex = ReceiveAsHex;
+            text = asHex ? HexConverter.BytesToHexString(e.Data) : HexConverter.BytesToAscii(e.Data);
+            DataLineReceived?.Invoke(text, "RX", ts.ToString("HH:mm:ss.fff"));
+            _ = _logService.AppendSessionAsync(ts, DataDirection.Received, e.Data, asHex);
+        }
         if (SelectedView == AppView.Pid)
             PidViewModel.OnDataReceived(text, ts.ToString("HH:mm:ss.fff"));
         _ = _logService.AppendAsync(new ReceivedData
@@ -277,19 +294,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RawBytes = e.Data,
             DisplayText = text
         });
-        _ = _logService.AppendSessionAsync(ts, DataDirection.Received, e.Data, ReceiveAsHex);
     }
 
     private void OnErrorOccurred(object? sender, SerialErrorEventArgs e)
     {
-        StatusMessage = e.Message;
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+            dispatcher.BeginInvoke(() => StatusMessage = e.Message);
+        else StatusMessage = e.Message;
     }
 
     private void OnConnectionChanged(object? sender, EventArgs e)
     {
-        IsConnected = _serial.IsOpen;
-        OnPropertyChanged(nameof(ConnectButtonText));
-        StatusMessage = IsConnected ? $"已连接 {SelectedPort}" : "已断开";
+        void UpdateState()
+        {
+            IsConnected = _serial.IsOpen;
+            OnPropertyChanged(nameof(ConnectButtonText));
+            StatusMessage = IsConnected ? $"已连接 {SelectedPort}" : "已断开";
+        }
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(UpdateState);
+        else UpdateState();
     }
 
     partial void OnIsConnectedChanged(bool value) => OnPropertyChanged(nameof(ConnectButtonText));

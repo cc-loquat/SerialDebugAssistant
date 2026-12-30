@@ -47,6 +47,13 @@ public class LogService
         finally { _gate.Release(); }
     }
 
+    public async Task ClearSessionAsync()
+    {
+        await _gate.WaitAsync();
+        try { await File.WriteAllTextAsync(_sessionPath, "", Encoding.UTF8); }
+        finally { _gate.Release(); }
+    }
+
     private async Task AppendLineAsync(string path, string line)
     {
         await _gate.WaitAsync();
